@@ -36,6 +36,35 @@ what was built, how it was verified and what was learned, and it's the same work
 open the PR against it. Say "Stacked on #N" in the description. When #N merges, GitHub deletes
 its branch and retargets the next PR to `main`.
 
+## Local CI
+
+GitHub Actions (`.github/workflows/ci.yml`) runs `ruff check`, `ruff format --check` and
+`pytest -v` for `shared`, `00-foundations`, `01-hybrid-rag` and `02-llm-tracing`. To run the
+exact same suite locally — either before pushing or when GitHub Actions minutes are exhausted —
+use `scripts/local-ci.sh`:
+
+```bash
+./scripts/local-ci.sh                          # all packages (syncs locked deps, lints, tests)
+./scripts/local-ci.sh --changed                # only packages touched vs main (+ dependents)
+./scripts/local-ci.sh shared 02                # specific packages (shorthand or folder name)
+./scripts/local-ci.sh --no-sync                # reuse existing .venv without network access
+./scripts/local-ci.sh --offline                # use uv's local cache only (zero network)
+./scripts/local-ci.sh --with-db --require-db   # start Postgres in Docker and require DB tests
+./scripts/local-ci.sh --fix                    # auto-fix ruff lint/format before testing
+```
+
+`DATABASE_URL` is read from `.env` (or defaults to `127.0.0.1:5433/ai_systems`). Without
+`--with-db`, the script never starts Docker or pulls images; pass `--require-db` when you want
+to guarantee DB integration tests in `00-foundations` and `01-hybrid-rag` actually ran rather
+than skipped.
+
+To pause GitHub Actions while relying on local CI (e.g. when free minutes are exhausted):
+
+```bash
+gh workflow disable ci.yml    # stops pushes and PRs from triggering GitHub Actions
+gh workflow enable ci.yml     # re-enable once quota resets
+```
+
 ## Branch names
 
 `<project>/<milestone>-<short-name>`, e.g. `00/m5-fastapi`, `02/m4-failure-taxonomy`, or `docs/resources-update`
