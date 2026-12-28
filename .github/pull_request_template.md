@@ -11,7 +11,7 @@ Closes #
 -
 
 ## Verification
-- [ ] `uv run ruff check . && uv run ruff format --check .` pass in every touched package
-- [ ] `uv run pytest` passes (DB tests ran, not skipped)
+- [ ] `./scripts/local-ci.sh --require-db` (or `uv run ruff check . && uv run ruff format --check . && uv run pytest`) passes in every touched package
+- [ ] DB tests ran, not skipped (or noted why if Postgres wasn't available)
 - [ ] Project README updated (milestone ticked, results table)
 - [ ] No secrets, `.env`, private notes or real user data in the diff
