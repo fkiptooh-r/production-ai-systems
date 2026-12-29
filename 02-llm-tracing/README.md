@@ -2,7 +2,7 @@
 
 **Goal:** trace every step of an LLM pipeline and be able to answer *"why did this answer go wrong?"* in under a minute.
 **Time:** 2–3 weeks. Instruments project 01.
-**Status:** 🟨 In progress · M1–M4 done · tracked in the [02 milestone](https://github.com/fkiptooh-r/production-ai-systems/milestone/3) (#30–#36)
+**Status:** 🟨 In progress · M1–M5 done · tracked in the [02 milestone](https://github.com/fkiptooh-r/production-ai-systems/milestone/3) (#30–#36)
 
 ## What you'll learn
 - Traces, spans and attributes (OpenTelemetry concepts)
@@ -18,7 +18,7 @@
 - [x] **M3 · Real tool.** Self-host Langfuse (docker compose) or Phoenix and send the same traces there via its SDK or OpenTelemetry.
 - [x] **M4 · Failure taxonomy.** Run the 01 eval set and collect at least 30 bad answers. Label each with a root cause:
   `retrieval_miss` · `rerank_drop` · `hallucination` · `ignored_context` · `format_error` · `wrong_refusal` · `timeout`
-- [ ] **M5 · Forensics tool.** Given a trace id, automatically suggest the likely cause using checks:
+- [x] **M5 · Forensics tool.** Given a trace id, automatically suggest the likely cause using checks:
   Was the gold chunk retrieved? Did it survive reranking? Is the answer supported by the context? Optionally add an LLM classifier for the hard cases.
   *Deliverable:* `uv run forensics <trace_id>` → likely cause + evidence.
 - [ ] **M6 · Dashboards.** Cost per tenant per day, p50/p95 latency per step, error rate, and failure category counts.
@@ -86,6 +86,19 @@ cd ../02-llm-tracing
 uv run failure-candidates   # evidence per answer from runs + traces -> data/candidates.jsonl
 # read every answer, write data/failures.jsonl (label + one-line note per bad answer)
 uv run taxonomy             # counts and chart
+```
+
+**Forensics tool (M5).** Inspects any trace id (from a JSONL trace file or M4's `data/runs/`),
+prints the evidence checklist + span tree + likely cause. Pass `--llm` to add an Ollama
+claim-vs-source check:
+
+```bash
+cd 02-llm-tracing
+uv run forensics <trace_id>                                       # rules-only (fast, offline)
+uv run forensics <trace_id> --file ../01-hybrid-rag/traces/traces.jsonl
+uv run forensics <trace_id> --llm                                 # + Ollama content check
+uv run forensics --eval                                           # benchmark rules on 96 M4 runs
+uv run forensics --eval --llm --model llama3.2:3b                 # benchmark rules + LLM (~13 min CPU)
 ```
 
 ```python
@@ -336,6 +349,34 @@ forensics tool needing more than retrieval checks.
 premise the sources contradict, instead of only "answer or I don't know"; spell out
 conditions and arithmetic in the answer before the final figure; keep llama3.2:3b over
 qwen2.5:1.5b for answering, since speed doesn't pay for a broken citation contract.
+
+### M5 · Forensics tool (`uv run forensics`, benchmarked on all 96 M4 answers)
+
+`forensics.py` runs checks in pipeline order — span errors (`deepest_error`), retrieval &
+rerank survival, unanswerable/refusal handling, empty citation-only replies (`[1]`), and
+citation validity — and optionally (`--llm`) sends the retrieved chunks, question and answer
+to Ollama with a constrained JSON schema (`reason` before `verdict`, separate enums for
+answers vs refusals).
+
+| Mode | Exact match (all 96) | Exact match (43 bad) | Bad-answer recall | Bad-answer precision | False alarms (53 good) | `ignored_context` caught | Speed (96 Qs) |
+|------|---------------------:|---------------------:|------------------:|---------------------:|-----------------------:|-------------------------:|--------------:|
+| **Rules only** | **77 / 96 (80%)** | 24 / 43 (56%) | 33 / 43 (77%) | **100%** (33/33) | **0 / 53** | 0 / 15 | **< 0.1 s** |
+| **Rules + `--llm` (`llama3.2:3b`)** | 65 / 96 (68%) | **28 / 43 (65%)** | **42 / 43 (98%)** | 72% (42/58) | 16 / 53 | **13 / 15** | ~13 min (CPU) |
+
+**What the comparison shows:**
+- **Rules-only is a 100%-precision, instant filter.** Zero false alarms across all 53 good
+  answers; catches 10/10 `wrong_refusal` and 14/15 `format_error` (including catching the
+  citation-only `"[1]"` answer `nh-h05` that M4's `suggest()` missed). Blind to the 15
+  `ignored_context` failures where the model cited the right chunk and got the rule wrong.
+- **Adding a 3B LLM pushes bad-answer recall from 77% → 98% (42/43), at the cost of
+  precision (100% → 72%).** It caught **13 of 15** `ignored_context` bugs, but over-flagged
+  16 of 53 good answers and relabelled 11 factually-right uncited answers (`format_error`) as
+  content errors.
+- **Why:** a 3B model struggles with the same arithmetic and multi-condition rules when
+  *judging* as it did when *answering*. The two modes serve different jobs: rules-only for
+  fast high-confidence triage, `--llm` for high-recall investigation of a suspicious trace.
+  Getting both high recall *and* high precision needs a stronger, human-calibrated judge —
+  project 03.
 
 ## Done when
 - You can click (or query) a bad answer and see the failing step and its category
