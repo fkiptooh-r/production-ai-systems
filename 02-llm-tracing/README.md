@@ -2,7 +2,7 @@
 
 **Goal:** trace every step of an LLM pipeline and be able to answer *"why did this answer go wrong?"* in under a minute.
 **Time:** 2–3 weeks. Instruments project 01.
-**Status:** 🟨 In progress · M1–M5 done · tracked in the [02 milestone](https://github.com/fkiptooh-r/production-ai-systems/milestone/3) (#30–#36)
+**Status:** 🟨 In progress · M1–M6 done · tracked in the [02 milestone](https://github.com/fkiptooh-r/production-ai-systems/milestone/3) (#30–#36)
 
 ## What you'll learn
 - Traces, spans and attributes (OpenTelemetry concepts)
@@ -21,7 +21,7 @@
 - [x] **M5 · Forensics tool.** Given a trace id, automatically suggest the likely cause using checks:
   Was the gold chunk retrieved? Did it survive reranking? Is the answer supported by the context? Optionally add an LLM classifier for the hard cases.
   *Deliverable:* `uv run forensics <trace_id>` → likely cause + evidence.
-- [ ] **M6 · Dashboards.** Cost per tenant per day, p50/p95 latency per step, error rate, and failure category counts.
+- [x] **M6 · Dashboards.** Cost per tenant per day, p50/p95 latency per step, error rate, and failure category counts.
 - [ ] **M7 · PII redaction.** Mask emails, phone numbers and ID numbers before traces are stored. Add a test for it.
 
 ## How to run
@@ -99,6 +99,19 @@ uv run forensics <trace_id> --file ../01-hybrid-rag/traces/traces.jsonl
 uv run forensics <trace_id> --llm                                 # + Ollama content check
 uv run forensics --eval                                           # benchmark rules on 96 M4 runs
 uv run forensics --eval --llm --model llama3.2:3b                 # benchmark rules + LLM (~13 min CPU)
+```
+
+**Dashboards (M6).** Aggregates cost per tenant per day, p50/p95 latency per step, trace &
+step error rates, and M4's failure category counts from local JSONL traces (repeatable
+`--file`) or from self-hosted Langfuse (`--langfuse`):
+
+```bash
+cd 02-llm-tracing
+uv run dashboard --file ../01-hybrid-rag/traces/traces.jsonl
+uv run dashboard --file traces/traces.jsonl --file ../01-hybrid-rag/traces/traces.jsonl
+uv run dashboard --file ../01-hybrid-rag/traces/traces.jsonl --html traces/dashboard.html
+uv run dashboard --langfuse                                       # reads Langfuse v4 /api/public/v2/observations
+uv run dashboard --json                                           # machine-readable JSON
 ```
 
 ```python
@@ -377,6 +390,28 @@ answers vs refusals).
   fast high-confidence triage, `--llm` for high-recall investigation of a suspicious trace.
   Getting both high recall *and* high precision needs a stronger, human-calibrated judge —
   project 03.
+
+### M6 · Dashboards (`uv run dashboard`)
+
+`dashboard.py` merges one or more JSONL trace files (deduplicating `(trace_id, span_id)`) or
+queries self-hosted Langfuse v4 via `/api/public/v2/observations` (`--langfuse`), combines
+them with M4's `data/failures.jsonl`, and outputs terminal tables, JSON (`--json`), or a
+self-contained static HTML dashboard with inline SVG charts (`--html traces/dashboard.html`,
+zero JS/CDN dependencies, HTML-escaped against untrusted tenant/span names).
+
+Sample output across all three agencies in `01-hybrid-rag/traces/traces.jsonl` (`2026-12-29` –
+`2026-12-31`, 3 traces / 12 spans, 0.0% error rate, `$0.0000` local / `$0.0042` if hosted):
+
+| Day | Tenant | Reqs | Err % | Tokens in | Tokens out | Local $ | Hosted ref $ |
+|-----|--------|-----:|------:|----------:|-----------:|--------:|-------------:|
+| 2026-12-29 | `ruaka-rentals` | 1 | 0.0% | 268 | 25 | $0.0000 | $0.0012 |
+| 2026-12-31 | `nyumba-homes` | 1 | 0.0% | 336 | 29 | $0.0000 | $0.0014 |
+| 2026-12-31 | `pwani-lettings` | 1 | 0.0% | 332 | 41 | $0.0000 | $0.0016 |
+
+Per-step latency (`answer` p50 `16.5 s` / p95 `21.5 s`, `generate` p50 `15.9 s` / p95 `20.9 s`,
+`vector_search` p50 `607 ms` / p95 `637 ms`, `embed_query` p50 `588 ms` / p95 `607 ms`) and
+M4 failure counts (`format_error` 15, `ignored_context` 15, `wrong_refusal` 10, `hallucination`
+3) render in both the terminal view and the static HTML report.
 
 ## Done when
 - You can click (or query) a bad answer and see the failing step and its category
