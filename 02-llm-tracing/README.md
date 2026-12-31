@@ -2,7 +2,7 @@
 
 **Goal:** trace every step of an LLM pipeline and be able to answer *"why did this answer go wrong?"* in under a minute.
 **Time:** 2–3 weeks. Instruments project 01.
-**Status:** 🟨 In progress · M1–M6 done · tracked in the [02 milestone](https://github.com/fkiptooh-r/production-ai-systems/milestone/3) (#30–#36)
+**Status:** ✅ Done · M1–M7 done · tracked in the [02 milestone](https://github.com/fkiptooh-r/production-ai-systems/milestone/3) (#30–#36)
 
 ## What you'll learn
 - Traces, spans and attributes (OpenTelemetry concepts)
@@ -22,7 +22,7 @@
   Was the gold chunk retrieved? Did it survive reranking? Is the answer supported by the context? Optionally add an LLM classifier for the hard cases.
   *Deliverable:* `uv run forensics <trace_id>` → likely cause + evidence.
 - [x] **M6 · Dashboards.** Cost per tenant per day, p50/p95 latency per step, error rate, and failure category counts.
-- [ ] **M7 · PII redaction.** Mask emails, phone numbers and ID numbers before traces are stored. Add a test for it.
+- [x] **M7 · PII redaction.** Mask emails, phone numbers and ID numbers before traces are stored. Add a test for it.
 
 ## How to run
 
@@ -112,6 +112,15 @@ uv run dashboard --file traces/traces.jsonl --file ../01-hybrid-rag/traces/trace
 uv run dashboard --file ../01-hybrid-rag/traces/traces.jsonl --html traces/dashboard.html
 uv run dashboard --langfuse                                       # reads Langfuse v4 /api/public/v2/observations
 uv run dashboard --json                                           # machine-readable JSON
+```
+
+**PII redaction (M7).** Enabled by default (`PII_REDACTION=on`): every span's `inputs`,
+`output`, `attributes` and `error` are scrubbed *before* JSONL write and OpenTelemetry export,
+while function return values to callers remain untouched.
+
+```bash
+cd 02-llm-tracing
+uv run python -m tracing.redact     # recall, false-positive check on lab 01 docs, and µs overhead
 ```
 
 ```python
@@ -412,6 +421,31 @@ Per-step latency (`answer` p50 `16.5 s` / p95 `21.5 s`, `generate` p50 `15.9 s` 
 `vector_search` p50 `607 ms` / p95 `637 ms`, `embed_query` p50 `588 ms` / p95 `607 ms`) and
 M4 failure counts (`format_error` 15, `ignored_context` 15, `wrong_refusal` 10, `hallucination`
 3) render in both the terminal view and the static HTML report.
+
+### M7 · PII redaction (`src/tracing/redact.py`, enabled by default)
+
+`tracer.span()` runs `redact_value()` on `inputs`, `output`, `attributes` and `error` right
+before `otel.finish()` and `_write()`. That guarantees raw PII never reaches either the local
+JSONL file or self-hosted Langfuse, while the calling app still returns the unredacted answer
+to the user.
+
+| Check (`uv run python -m tracing.redact`) | Result |
+|---|---|
+| Synthetic PII recall (emails, KE/US/UK phones, National ID, passport, Huduma, KRA PIN, SSN) | **13 / 13** |
+| Non-PII false alarms (KES rent amounts, M-Pesa paybills `522100`/`400200`, dates, chunk & trace ids) | **0 / 5** |
+| Real lab 01 corpus (`01-hybrid-rag/data/tenants/`, 12 docs) | **4 emails, 5 phones, 0 false IDs** |
+| Overhead per span (5,000 calls) | **63.1 µs** (~0.06 ms) |
+
+**Design trade-offs:**
+- **Emails run before phones**, so numeric local-parts (`user254712345678@example.com`) become
+  `[EMAIL]` rather than a half-masked string.
+- **ID numbers require either a distinctive format** (Kenyan KRA PIN `A012345678Z`, US SSN
+  `123-45-6789`), **an explicit label** (`National ID: …`, `Passport No. …`, `ID #…`), **or a
+  sensitive dict key** (`national_id`, `phone`, `email`). Masking arbitrary 6–8 digit numbers
+  would corrupt paybills (`522100`), amounts and identifiers; catching unlabeled free-text
+  names/addresses would need an NER detector such as Microsoft Presidio.
+- Verified with 26 tests in [`tests/test_redact.py`](tests/test_redact.py), including an
+  end-to-end OTel `InMemorySpanExporter` + JSONL test and an error-message redaction test.
 
 ## Done when
 - You can click (or query) a bad answer and see the failing step and its category
