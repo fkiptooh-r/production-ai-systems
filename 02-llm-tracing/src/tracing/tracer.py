@@ -33,6 +33,7 @@ from pathlib import Path
 from typing import Any
 
 from tracing import otel
+from tracing.redact import redact_text, redact_value, redaction_enabled
 
 DEFAULT_TRACE_FILE = Path("traces") / "traces.jsonl"
 MAX_VALUE_CHARS = 500  # inputs/outputs are truncated: a trace is for debugging, not storage
@@ -127,6 +128,12 @@ def span(name: str, **inputs: Any) -> Iterator[Span]:
     finally:
         s.duration_ms = round((time.perf_counter() - started) * 1000, 3)
         _current.reset(token)
+        if redaction_enabled():
+            s.inputs = redact_value(s.inputs)
+            s.output = redact_value(s.output)
+            s.attributes = redact_value(s.attributes)
+            if s.error is not None:
+                s.error = redact_text(s.error)
         if exported is not None:
             otel.finish(exported, s)
         _write(s)
