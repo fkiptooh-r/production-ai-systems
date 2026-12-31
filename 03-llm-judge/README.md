@@ -2,6 +2,7 @@
 
 **Goal:** automatically grade LLM outputs in a way you can **trust** (because it agrees with your own labels), then use it to pick the best answer among candidates and to gate changes in CI.
 **Time:** 2–3 weeks.
+**Status:** 🟨 In progress · M1 done · tracked in the [03 milestone](https://github.com/fkiptooh-r/production-ai-systems/milestone/4) (#37–#43)
 
 ## What you'll learn
 - Why human labels come first, and how to write useful critiques
@@ -13,13 +14,44 @@
 
 ## Milestones
 
-- [ ] **M1 · Label by hand first.** Take 100 outputs from project 01. Mark each pass/fail and write *one sentence why*. This is your ground truth. Don't skip it.
+- [x] **M1 · Label by hand first.** Take 100 outputs from project 01. Mark each pass/fail and write *one sentence why*. This is your ground truth. Don't skip it.
 - [ ] **M2 · Rubric.** Turn your "why" sentences into 3–5 binary criteria, e.g. *grounded in context? answers the actual question? cites a source? correct refusal?*
 - [ ] **M3 · Judge v1.** A prompt with the rubric + structured output: `{criterion: pass/fail, reason}`. Run it on the 100 labelled examples.
 - [ ] **M4 · Validate.** Measure agreement with your labels and precision/recall on the *fail* class. Iterate the prompt on 70 examples, then report results on the 30 held-out examples.
 - [ ] **M5 · Bias checks.** Swap A/B order in pairwise mode; test whether longer answers win unfairly; try a judge from a different model family than the generator.
 - [ ] **M6 · Arbitration system.** Generate N candidates (different prompts, models or temperatures), judge them, return the winner. Log close calls to a human review queue.
 - [ ] **M7 · CI gate.** A GitHub Action runs the eval suite when prompts change and fails if the pass rate drops more than X%.
+
+## How to run
+
+```bash
+cd 03-llm-judge
+uv sync
+uv run label-stats             # pass/fail balance, 70/30 grouped split & critique themes
+uv run label --split dev       # inspect sources + edit hand labels interactively (keeps test frozen)
+uv run pytest -v               # validates data/labels.jsonl integrity + zero dev/test leakage
+```
+
+## Results
+
+### M1 · Hand-labelled ground truth ([`data/labels.jsonl`](data/labels.jsonl), 100 Project 01 outputs)
+
+Built from all **96** hard-set answers (`02-llm-tracing/data/runs/*.jsonl`, carrying over the
+43 hand-labelled failures and critiques from `02` M4) plus **4** standard M7 answers from
+`01-hybrid-rag/eval/results/answers.jsonl` (the 2 fake-citation hallucinations `pl-18`/`pl-20`
+and 2 clean passes `nh-01`/`rr-07`):
+
+| Split | Outputs | Unique questions | Pass | Fail | Fail rate |
+|-------|--------:|-----------------:|-----:|-----:|----------:|
+| **dev** (prompt iteration) | 70 | 24 | 39 | 31 | 44% |
+| **test** (held-out, frozen) | 30 | 12 | 16 | 14 | 47% |
+| **Total** | **100** | **36** | **55** | **45** | **45%** |
+
+- **Zero question leakage (`dev ∩ test = 0`):** splits are grouped by `(tenant, question_id)`
+  so every model run of a given question stays on one side of the split. Tuning prompts or
+  few-shot examples on `dev` can never leak into the held-out 30.
+- **Critique themes emerging for M2's binary rubric (45 fails):** `ignored_context` 15 ·
+  `format_error` 15 · `wrong_refusal` 10 · `hallucination` 5.
 
 ## Results to report
 
