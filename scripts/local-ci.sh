@@ -16,7 +16,7 @@ set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "${SCRIPT_DIR}/.." && pwd)"
 
-ALL_PACKAGES=("shared" "00-foundations" "01-hybrid-rag" "02-llm-tracing")
+ALL_PACKAGES=("shared" "00-foundations" "01-hybrid-rag" "02-llm-tracing" "03-llm-judge")
 DB_PACKAGES=("00-foundations" "01-hybrid-rag")
 
 NO_SYNC=0
@@ -35,7 +35,7 @@ Usage: ./scripts/local-ci.sh [OPTIONS] [PACKAGES...]
 Mirrors .github/workflows/ci.yml locally (ruff check, ruff format --check, pytest -v).
 
 Packages (default: all):
-  shared | 00 | 00-foundations | 01 | 01-hybrid-rag | 02 | 02-llm-tracing
+  shared | 00 | 00-foundations | 01 | 01-hybrid-rag | 02 | 02-llm-tracing | 03 | 03-llm-judge
 
 Options:
   --changed      Run only packages modified vs main (plus local dependents)
@@ -55,6 +55,7 @@ resolve_package() {
     00|00-foundations) echo "00-foundations" ;;
     01|01-hybrid-rag) echo "01-hybrid-rag" ;;
     02|02-llm-tracing) echo "02-llm-tracing" ;;
+    03|03-llm-judge) echo "03-llm-judge" ;;
     *)
       echo "Unknown package: $1" >&2
       echo "Valid packages: ${ALL_PACKAGES[*]}" >&2
@@ -148,6 +149,7 @@ detect_changed_packages() {
         contains_item "shared" "${found[@]+"${found[@]}"}" || found+=("shared")
         contains_item "00-foundations" "${found[@]+"${found[@]}"}" || found+=("00-foundations")
         contains_item "01-hybrid-rag" "${found[@]+"${found[@]}"}" || found+=("01-hybrid-rag")
+        contains_item "03-llm-judge" "${found[@]+"${found[@]}"}" || found+=("03-llm-judge")
         ;;
       00-foundations/*)
         contains_item "00-foundations" "${found[@]+"${found[@]}"}" || found+=("00-foundations")
@@ -158,6 +160,9 @@ detect_changed_packages() {
       02-llm-tracing/*)
         contains_item "02-llm-tracing" "${found[@]+"${found[@]}"}" || found+=("02-llm-tracing")
         contains_item "01-hybrid-rag" "${found[@]+"${found[@]}"}" || found+=("01-hybrid-rag")
+        ;;
+      03-llm-judge/*)
+        contains_item "03-llm-judge" "${found[@]+"${found[@]}"}" || found+=("03-llm-judge")
         ;;
     esac
   done <<< "$files"
