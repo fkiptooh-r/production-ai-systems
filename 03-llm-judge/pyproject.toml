@@ -15,6 +15,7 @@ dependencies = [
 build-dataset = "judge.label_cli:main_build"
 label = "judge.label_cli:main_label"
 label-stats = "judge.label_cli:main_stats"
+rubric = "judge.rubric:main"
 
 [build-system]
 requires = ["uv_build>=0.13.5,<0.14.0"]
