@@ -2,7 +2,7 @@
 
 **Goal:** automatically grade LLM outputs in a way you can **trust** (because it agrees with your own labels), then use it to pick the best answer among candidates and to gate changes in CI.
 **Time:** 2–3 weeks.
-**Status:** 🟨 In progress · M1 done · tracked in the [03 milestone](https://github.com/fkiptooh-r/production-ai-systems/milestone/4) (#37–#43)
+**Status:** 🟨 In progress · M1–M2 done · tracked in the [03 milestone](https://github.com/fkiptooh-r/production-ai-systems/milestone/4) (#37–#43)
 
 ## What you'll learn
 - Why human labels come first, and how to write useful critiques
@@ -15,7 +15,7 @@
 ## Milestones
 
 - [x] **M1 · Label by hand first.** Take 100 outputs from project 01. Mark each pass/fail and write *one sentence why*. This is your ground truth. Don't skip it.
-- [ ] **M2 · Rubric.** Turn your "why" sentences into 3–5 binary criteria, e.g. *grounded in context? answers the actual question? cites a source? correct refusal?*
+- [x] **M2 · Rubric.** Turn your "why" sentences into 3–5 binary criteria, e.g. *grounded in context? answers the actual question? cites a source? correct refusal?*
 - [ ] **M3 · Judge v1.** A prompt with the rubric + structured output: `{criterion: pass/fail, reason}`. Run it on the 100 labelled examples.
 - [ ] **M4 · Validate.** Measure agreement with your labels and precision/recall on the *fail* class. Iterate the prompt on 70 examples, then report results on the 30 held-out examples.
 - [ ] **M5 · Bias checks.** Swap A/B order in pairwise mode; test whether longer answers win unfairly; try a judge from a different model family than the generator.
@@ -29,7 +29,9 @@ cd 03-llm-judge
 uv sync
 uv run label-stats             # pass/fail balance, 70/30 grouped split & critique themes
 uv run label --split dev       # inspect sources + edit hand labels interactively (keeps test frozen)
-uv run pytest -v               # validates data/labels.jsonl integrity + zero dev/test leakage
+uv run rubric                  # print the 4 binary criteria + dev critique coverage audit
+uv run rubric --schema         # inspect the Pydantic JSON schema for M3's judge
+uv run pytest -v               # validates dataset, zero dev/test leakage & rubric schema
 ```
 
 ## Results
@@ -52,6 +54,26 @@ and 2 clean passes `nh-01`/`rr-07`):
   few-shot examples on `dev` can never leak into the held-out 30.
 - **Critique themes emerging for M2's binary rubric (45 fails):** `ignored_context` 15 ·
   `format_error` 15 · `wrong_refusal` 10 · `hallucination` 5.
+
+### M2 · Binary rubric ([`src/judge/rubric.py`](src/judge/rubric.py), distilled from `dev` only)
+
+Four orthogonal **binary pass/fail** criteria (overall verdict = `PASS` iff all 4 pass),
+designed from the 31 `dev` failure critiques while keeping the 30 held-out `test` examples
+untouched:
+
+| Criterion | What it checks (PASS / FAIL) | `dev` failures caught |
+|---|---|---:|
+| `grounded` | Every fact, number, grace period, and condition is strictly supported by retrieved chunks (no invented rules or misread math) | 15 |
+| `answers_question` | Directly and consistently answers the tenant's scenario without self-contradiction or bare-citation replies | 5 |
+| `valid_citation` | Every non-abstaining factual answer includes valid `[n]` marker(s) pointing to supporting chunks | 10 |
+| `correct_refusal` | Says `"I don't know"` iff the sources cannot answer (nor contradict a false premise in) the question | 7 |
+
+- **Coverage on `dev`:** **31 / 31 (100%)** of `dev` failures trigger at least one criterion
+  (6 trigger multiple criteria, e.g., flipping yes/no while contradicting the quoted source).
+- **Schema hardened for M3:** `RubricJudgement` puts `reason` *before* `passed` on every
+  criterion (`02` M5 lesson), marks every field required with no defaults (`00` M3 lesson),
+  and forbids extra fields (`extra="forbid"`). Pinned by 7 tests in
+  [`tests/test_rubric.py`](tests/test_rubric.py).
 
 ## Results to report
 
